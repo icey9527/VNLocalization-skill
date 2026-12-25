@@ -9,7 +9,7 @@ Token-efficient directive playbook. Follow rules strictly; skip unused sections.
 
 ## 1. Execution Pipeline
 
-1. **Audit**: Inventory dimensions, alpha mode (opaque / translucent / quantized), and sibling/state pairs. Query project glossary (TM/CSV/MCP) before naming anything. Match source punctuation width (full/half-width digits, ellipsis, dots).
+1. **Audit & Confirm Ambiguities**: Inventory dimensions, alpha mode (opaque / translucent / quantized), and sibling/state pairs. Query project glossary (TM/CSV/MCP) before naming anything; match source punctuation width (full/half-width digits, ellipsis, dots). Infer each texture's UI role (e.g., centered vs left-aligned, button vs badge vs dialog); **confirm ambiguous choices (font, wording/tone, alignment, line breaks) with the user before batch rendering**.
 2. **Route**: Pick the single best tool from §2. Keep outputs separate from originals (`_成品/` or equivalent); never overwrite source files.
 3. **Reconstruct Plate**: Build empty backgrounds from **untouched originals only** (§3). Inspect empty plate at `3×–4×` before placing new text.
 4. **Render / Composite**: Apply §4–§6. Keep 1 template PSD per batchable family; keep individual PSDs only for unique multi-layer art.
@@ -143,8 +143,8 @@ def sdf_dilate(mask_u8, radius_px):
 
 - [ ] Dimensions match originals 100% (`0` mismatches); no clipped glyphs.
 - [ ] `3×–5×` zoom on repaired plates (`16×` grid for repaired 1px lines/chamfers): 0 ghost text, 0 seams, 0 double borders, 0 nibbled edges.
+- [ ] **Zoomed 5-point visual check** against originals: **color, stroke/outline, font size, letter spacing (tracking), and coordinates (alignment/position)** — including gradient polarity and composite drop shadows.
 - [ ] Transparent textures checked on **both** dark and light backgrounds.
-- [ ] Colors, gradient polarity, outline width/RGB, and composite drop shadows match originals side-by-side.
-- [ ] Optical centering & aspect ratio verified; multi-state labels have `0px` drift; split punctuation alpha gaps verified.
+- [ ] Optical centering & aspect ratio verified; avoid awkward orphan/mid-phrase line wraps when the canvas fits natural lines; multi-state labels have `0px` drift; split punctuation alpha gaps verified.
 - [ ] Multi-strip screens re-stitched from exported final strips and shown **full-frame** (not cropped).
 - [ ] Single combined before/after sheet (Left = original, Right = localized) saved with new `_vN.png` name. Omit duplicate recolor variants in family overviews.

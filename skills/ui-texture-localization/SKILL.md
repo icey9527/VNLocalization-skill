@@ -9,7 +9,7 @@ Token-efficient directive playbook. Follow rules strictly; skip unused sections.
 
 ## 1. Execution Pipeline
 
-1. **Audit & Confirm Ambiguities**: Inventory dimensions, alpha mode (opaque / translucent / quantized), and sibling/state pairs. Query project glossary (TM/CSV/MCP) before naming anything; match source punctuation width (full/half-width digits, ellipsis, dots). Infer each texture's UI role (e.g., centered vs left-aligned, button vs badge vs dialog); **confirm ambiguous choices (font, wording/tone, alignment, line breaks) with the user before batch rendering**.
+1. **Audit & Confirm Ambiguities**: Inventory dimensions, alpha mode (opaque / translucent / quantized), and sibling/state pairs. **Inspect the alpha channel on a dark background** to catch hidden pure-white `RGB(255,255,255)` text/shadows invisible on white previews. Query project glossary (TM/CSV/MCP) before naming anything; match source punctuation width (full/half-width digits, ellipsis, dots). Infer each texture's UI role (e.g., centered vs left-aligned, button vs badge vs dialog); **confirm ambiguous choices (font family/style, hidden white elements, wording/tone, alignment, line breaks) with the user before batch rendering**.
 2. **Route**: Pick the single best tool from §2. Keep outputs separate from originals (`_成品/` or equivalent); never overwrite source files.
 3. **Reconstruct Plate**: Build empty backgrounds from **untouched originals only** (§3). Inspect empty plate at `3×–4×` before placing new text.
 4. **Render / Composite**: Apply §4–§6. Keep 1 template PSD per batchable family; keep individual PSDs only for unique multi-layer art.
@@ -32,7 +32,8 @@ Token-efficient directive playbook. Follow rules strictly; skip unused sections.
 | 3 | **Trend + Biharmonic** | 2D lighting variation. Fit/subtract plane → biharmonic → add plane back. |
 | 4 | **Row Linear / C¹ Cosine Ramp** | Horizontal-gradient bars or scanlines with clean left/right margins. Exclude top/bottom border rows. |
 | 5 | **2D Biharmonic + Sibling Border Delta** | Glowing chamfered/rounded grid boxes where text halos touch 1px borders (steps below). |
-| 6 | **Full RGBA Wipe** | Translucent buttons/bars: reset all 4 `(R,G,B,A)` channels inside wipe mask. |
+| 6 | **Per-Row Texture Cloning** | Mottled/noisy horizontally beveled bars where biharmonic blurs grain and sharp center bevels. |
+| 7 | **Full RGBA Wipe** | Translucent buttons/bars: reset all 4 `(R,G,B,A)` channels inside wipe mask. |
 | ✗ | **Laplace inpainting** | Avoid — creates visible seam/Mach bands. |
 
 ### Minimal Python Primitives
@@ -92,7 +93,7 @@ def sdf_dilate(mask_u8, radius_px):
 ## 5. Typography, Alignment & Photoshop Directives
 
 - **Batch text rendering**: Prefer `skia` at `4×` supersampling + YAML dict (`filename: text`) for uniform baseline and reproducible edits. Note: `skia.Surface.toarray()` on Windows returns **premultiplied `BGRA`** — extract alpha or convert/unpremultiply before reading RGB. Use `arr[a>0, :3] = target_rgb` **only** for isolated text-only PNGs; composite onto translucent plates via straight-alpha Porter-Duff `OVER`.
-- **Target-script font vetting**: Verify glyph coverage (no tofu `□`) and match stroke weight/terminal style to source before batch rendering.
+- **Target-script font vetting & consistency**: Verify glyph coverage (no tofu `□`), match stroke weight/terminal style to source, and **never mix inconsistent font families or tracking across sibling items** in the same atlas/menu. Confirm font choice with the user before rendering.
 - **Multi-state labels**: Render text **once** into a shared alpha mask, then composite onto normal/hover/dim variants (0px drift).
 - **Optical centering**: Center by **ink bbox** (`np.where(alpha > 15)`), NOT font `textbbox` or em-box. Align to real visual feature centers.
 - **Per-glyph tracking scratch box**: Allocate `box >= 2.2 * font_size + 60` and `assert` zero ink touches box borders.

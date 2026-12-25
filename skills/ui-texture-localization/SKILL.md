@@ -9,7 +9,7 @@ Token-efficient directive playbook. Follow rules strictly; skip unused sections.
 
 ## 1. Execution Pipeline
 
-1. **Audit & Confirm Ambiguities**: Inventory dimensions, alpha mode (opaque / translucent / quantized), and sibling/state pairs. **Inspect the alpha channel on a dark background** to catch hidden pure-white `RGB(255,255,255)` text/shadows invisible on white previews. Query project glossary (TM/CSV/MCP) before naming anything; match source punctuation width (full/half-width digits, ellipsis, dots). Infer each texture's UI role (e.g., centered vs left-aligned, button vs badge vs dialog); **confirm ambiguous choices (font family/style, hidden white elements, wording/tone, alignment, line breaks) with the user before batch rendering**.
+1. **Audit & Confirm Ambiguities**: Inventory dimensions, alpha mode (opaque / translucent / quantized), and sibling/state pairs. **Record exact `(x0, y0, x1, y1)` bounding boxes + anchor (`left`/`center`) for every text element** (atlas UV safety). **Inspect the alpha channel on a dark background** to catch hidden pure-white `RGB(255,255,255)` text/shadows invisible on white previews. Query project glossary (TM/CSV/MCP) before naming anything; match source punctuation width (full/half-width digits, ellipsis, dots). Infer each texture's UI role; **confirm ambiguous choices (font family/style, hidden white elements, wording/tone, alignment, line breaks) with the user before batch rendering**.
 2. **Route**: Pick the single best tool from §2. Keep outputs separate from originals (`_成品/` or equivalent); never overwrite source files.
 3. **Reconstruct Plate**: Build empty backgrounds from **untouched originals only** (§3). Inspect empty plate at `3×–4×` before placing new text.
 4. **Render / Composite**: Apply §4–§6. Keep 1 template PSD per batchable family; keep individual PSDs only for unique multi-layer art.
@@ -33,7 +33,8 @@ Token-efficient directive playbook. Follow rules strictly; skip unused sections.
 | 4 | **Row Linear / C¹ Cosine Ramp** | Horizontal-gradient bars or scanlines with clean left/right margins. Exclude top/bottom border rows. |
 | 5 | **2D Biharmonic + Sibling Border Delta** | Glowing chamfered/rounded grid boxes where text halos touch 1px borders (steps below). |
 | 6 | **Per-Row Texture Cloning** | Mottled/noisy horizontally beveled bars where biharmonic blurs grain and sharp center bevels. |
-| 7 | **Full RGBA Wipe** | Translucent buttons/bars: reset all 4 `(R,G,B,A)` channels inside wipe mask. |
+| 7 | **Fresh Glow/Pill Regeneration** | Text backed by a soft blurred dark pill or colored outer glow on transparency: **wipe the whole glow RGBA to `(0,0,0,0)`**, measure original glow `(RGB, sigma, spread, alpha)`, and regenerate it symmetrically from the new text mask. Never erase/patch inside a Gaussian glow. |
+| 8 | **Full RGBA Wipe** | Translucent buttons/bars: reset all 4 `(R,G,B,A)` channels inside wipe mask. |
 | ✗ | **Laplace inpainting** | Avoid — creates visible seam/Mach bands. |
 
 ### Minimal Python Primitives
@@ -98,7 +99,11 @@ def sdf_dilate(mask_u8, radius_px):
 - **Optical centering**: Center by **ink bbox** (`np.where(alpha > 15)`), NOT font `textbbox` or em-box. Align to real visual feature centers.
 - **Per-glyph tracking scratch box**: Allocate `box >= 2.2 * font_size + 60` and `assert` zero ink touches box borders.
 - **Sequential badges (e.g., Stage 1–4)**: Fix digit slot width to widest digit (e.g., `4`) and center narrower digits inside it so flanking characters never shift.
-- **Multi-stop vertical gradients**: Sample a per-row LUT from original inner fill (`extract_row_lut`) instead of guessing 2-stop gradients.
+- **Multi-stop / metallic text style stack (match all 4 layers)**: Never approximate glossy/metallic text with a flat 2-stop gradient. Measure and rebuild from original glyphs:
+  1. **Fill**: per-row LUT (`extract_row_lut`) capturing specular mid-bands, dark dips, and polarity (+ SDF 3D bevel highlight/shade if original is embossed).
+  2. **Inner rim** (if present): exact 1px bright edge inside outer stroke.
+  3. **Outer stroke**: exact sampled RGB + measured pixel width.
+  4. **Outer glow / drop shadow**: exact `(dx, dy)`, blur `sigma`, RGB, and peak `alpha` — generated fresh from the new text alpha mask (never patched from wiped originals).
 - **Composite drop shadows**: Check original full-screen composites at `3×`; standalone banners often carry an extra soft shadow (`dx, dy, blur, opacity`) applied at composition time.
 - **Stroke-kiss alignment**: When aligning a subtitle to touch a main title's stroke without fill overlap, export separate alpha masks and sweep `dx` until `stroke ∩ stroke > 0` and `fill ∩ fill == 0`.
 - **Photoshop MCP specifics**:
@@ -143,8 +148,9 @@ def sdf_dilate(mask_u8, radius_px):
 ## 8. Mandatory QA Gate
 
 - [ ] Dimensions match originals 100% (`0` mismatches); no clipped glyphs.
-- [ ] `3×–5×` zoom on repaired plates (`16×` grid for repaired 1px lines/chamfers): 0 ghost text, 0 seams, 0 double borders, 0 nibbled edges.
-- [ ] **Zoomed 5-point visual check** against originals: **color, stroke/outline, font size, letter spacing (tracking), and coordinates (alignment/position)** — including gradient polarity and composite drop shadows.
+- [ ] **Atlas / UV BBox overlay & byte-exact non-text guard**: Render original `(x0,y0,x1,y1)` boxes over localized output (or 50% opacity overlay) — confirm localized text stays strictly inside its original box (0 overflow/collision with neighbors) and **non-text pixels outside wipe boxes are byte-identical (`diff == 0`)**.
+- [ ] `3×–5×` zoom on repaired plates (`16×` grid for repaired 1px lines/chamfers): 0 ghost text, 0 seams, 0 double borders, 0 nibbled edges, 0 jagged/smeared glow pills.
+- [ ] **Zoomed 5-point visual check** against originals: **color/gradient LUT polarity, stroke width/RGB, outer glow/drop shadow (`dx,dy,sigma,alpha`), font size, letter spacing (tracking), and coordinates (alignment/position)**.
 - [ ] Transparent textures checked on **both** dark and light backgrounds.
 - [ ] Optical centering & aspect ratio verified; avoid awkward orphan/mid-phrase line wraps when the canvas fits natural lines; multi-state labels have `0px` drift; split punctuation alpha gaps verified.
 - [ ] Multi-strip screens re-stitched from exported final strips and shown **full-frame** (not cropped).

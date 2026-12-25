@@ -9,8 +9,9 @@ Token-efficient directive playbook. Follow rules strictly; skip unused sections.
 
 ## 1. Execution Pipeline
 
+0. **Environment Check**: Before starting, confirm available tools with the user: **Python** (`skia`/`PIL`/`numpy`/`scipy`/`skimage`), **Photoshop / Photoshop MCP**, and (if AI inpaint or art-text is needed) **AI image generation** (built-in tool vs external tool/CLI).
 1. **Audit & Confirm Ambiguities**: Inventory dimensions, alpha mode (opaque / translucent / quantized), and sibling/state pairs. **Record exact `(x0, y0, x1, y1)` bounding boxes + anchor (`left`/`center`) for every text element** (atlas UV safety). **Inspect the alpha channel on a dark background** to catch hidden pure-white `RGB(255,255,255)` text/shadows invisible on white previews. Query project glossary (TM/CSV/MCP) before naming anything; match source punctuation width (full/half-width digits, ellipsis, dots). Infer each texture's UI role; **confirm ambiguous choices (font family/style, hidden white elements, wording/tone, alignment, line breaks) with the user before batch rendering**.
-2. **Route**: Pick the single best tool from §2. Confirm output directory with the user; never overwrite source files.
+2. **Route**: Pick the single best available tool from §2; never overwrite source files.
 3. **Reconstruct Plate**: Build empty backgrounds from **untouched originals only** (§3). Inspect empty plate at `3×–4×` before placing new text.
 4. **Render / Composite**: Apply §4–§6. Keep 1 template PSD per batchable family; keep individual PSDs only for unique multi-layer art.
 5. **QA & Deliver**: Run §8. Increment preview filenames on every export (`_v1`, `_v2`, …) to avoid stale UI caches.

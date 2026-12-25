@@ -1,137 +1,150 @@
 ---
 name: ui-texture-localization
-description: Universal production workflow for cleaning, inpainting, reconstructing, and localizing game UI textures (PNG/PSD/retro sprite formats) using Photoshop MCP, Python, and AI image tools. Covers sibling-truth plate reconstruction, biharmonic inpainting, C1 cosine ramps, row-wise linear scanline ramps, hybrid AI full-context inpaint + partial-band splice, translucent/quantized alpha preservation, pixel-exact cutout + outline restoration, optical ink-bbox centering, shared-canvas state masks, multi-layer stroke/shadow stacking, calligraphic art-text localization with style-ref + layer-split + supersampled unsquashed compositing, shared outline layers, and mandatory visual QA. Use whenever editing, de-texting, repairing, or localizing game UI sprites, buttons, dialogue bubbles, banners, cards, or panels.
+description: Directive-style production playbook for de-texting, reconstructing, and localizing game UI textures (PNG/PSD/retro sprites) using Python, Photoshop MCP, and AI image tools. Covers tool routing, inpainting hierarchy, 2D biharmonic vignette + border-delta reconstruction, RGBA/alpha preservation, Skia/SDF typography, Photoshop layer traps, hybrid AI partial-band splicing, and mandatory QA. Use for any game UI sprite, button, panel, card, banner, or dialogue-bubble localization task.
 ---
 
-# Game UI Texture Cleanup & Localization Workflow
+# UI Texture Localization
 
-Hard-won, benchmarked playbook for spotless game UI texture de-texting and localization across any engine or language—without AI smears, seams, alpha ghosts, squashed glyphs, or drifted coordinates.
+Token-efficient directive playbook. Follow rules strictly; skip unused sections.
 
----
+## 1. Execution Pipeline
 
-## 1. Golden Rules
+1. **Audit**: Inventory dimensions, alpha mode (opaque / translucent / quantized), and sibling/state pairs. Query project glossary (TM/CSV/MCP) before naming anything. Match source punctuation width (full/half-width digits, ellipsis, dots).
+2. **Route**: Pick the single best tool from §2. Keep outputs separate from originals (`_成品/` or equivalent); never overwrite source files.
+3. **Reconstruct Plate**: Build empty backgrounds from **untouched originals only** (§3). Inspect empty plate at `3×–4×` before placing new text.
+4. **Render / Composite**: Apply §4–§6. Keep 1 template PSD per batchable family; keep individual PSDs only for unique multi-layer art.
+5. **QA & Deliver**: Run §8. Increment preview filenames on every export (`_v1`, `_v2`, …) to avoid stale UI caches.
 
-1. **Glossary First**: Always query the project's terminology glossary (e.g., ParaTranz/CSV/TM) before inventing terms. Match target punctuation conventions (ellipsis style, full-width vs half-width letters/digits matching originals).
-2. **Never Trust Old/Smudged Plates**: Rebuild clean plates directly from untouched original source textures—never reuse smeared intermediate outputs.
-3. **One Recipe Per Asset Family**: Never use one generic script to clean every texture. Group assets strictly by geometry and shading structure.
-4. **Keep Editable Template PSDs (Not One Per Batch Item)**: For batchable UI sets (buttons, bubbles, headers), keep **1 reusable template PSD**. Keep individual PSDs only for complex unique artwork (e.g., title banners with avatars, multi-line system dialogs).
-5. **No Blind AI Regeneration for Pixel UI**: For exact frames, borders, and grids, modify directly on top of the original layer with locked coordinates.
-6. **Unique Preview Filenames**: Always increment filenames (`_v2`, `_v3`, …) when re-exporting comparison sheets so chat/UI caches never display stale images.
-7. **Always Deliver One Combined Before/After Sheet**: Left = original, Right = localized (2×–5× zoom for small textures). Never ask the reviewer to open dozens of individual files.
+## 2. Tool Routing
 
----
+| Asset | Tool | Reason |
+|---|---|---|
+| Flat/gradient bars, pills, scanlines, grids, batch text, multi-state buttons | **Python (`skia`/`PIL` + `numpy` + `scipy`)** | Deterministic math, 4× supersampling, exact LUTs, SDF stroke/bold, 0px state drift. |
+| Live multi-layer PSDs, layer effects (`FrFX`/`DrSh`/`GrFl`), editable templates | **Photoshop MCP (`photoshop_execute_script`)** | Preserves editable text, effects, smart objects, native exports. |
+| Occluded character art/hair/wings, expressive brush/calligraphic art-text | **AI image gen + Python composite** | Synthesizes hidden art/lettering; always combine with partial-band splice or 4× unsquashed composite. |
 
-## 2. Plate Reconstruction / Inpainting Hierarchy
+## 3. Plate Reconstruction Hierarchy (use highest applicable)
 
-Always pick the **highest-ranking** method that fits the asset:
+| # | Method | Use When |
+|---|---|---|
+| 1 | **Sibling Truth** | Identical frame/bar exists in another file/state (`shift=0`). Copy untouched RGBA verbatim. |
+| 2 | **Biharmonic (`inpaint_biharmonic`)** | Smooth flat/linear faces or 2D vignettes. Zero Mach bands. |
+| 3 | **Trend + Biharmonic** | 2D lighting variation. Fit/subtract plane → biharmonic → add plane back. |
+| 4 | **Row Linear / C¹ Cosine Ramp** | Horizontal-gradient bars or scanlines with clean left/right margins. Exclude top/bottom border rows. |
+| 5 | **2D Biharmonic + Sibling Border Delta** | Glowing chamfered/rounded grid boxes where text halos touch 1px borders (steps below). |
+| 6 | **Full RGBA Wipe** | Translucent buttons/bars: reset all 4 `(R,G,B,A)` channels inside wipe mask. |
+| ✗ | **Laplace inpainting** | Avoid — creates visible seam/Mach bands. |
 
-| Priority | Method | Typical Error (Hole-Punch Benchmark) | When to Use |
-|---|---|---|---|
-| **1 (Best)** | **Sibling Truth** | **0.000** (bit-exact) | Identical frames/bars shared across sibling files. Copy untouched pixels from siblings with `shift=0`. |
-| **2** | **Pure Biharmonic ($\nabla^4 u = 0$)** | `MAE ≈ 0.008`, `Mach ≈ -0.001` | Smooth flat or linear-gradient UI faces (`skimage.restoration.inpaint_biharmonic`). Eliminates Mach bands at hole boundaries. |
-| **3** | **Trend + Biharmonic** | `MAE ≈ 0.216`, `Mach ≈ +0.037` | Smooth 2D gradients with mild lighting variation (subtract fitted plane/trend, run biharmonic, add trend back). |
-| **4** | **C¹ Cosine Ramp / Row-Wise Linear Ramp** | Seamless, zero vertical seam | Horizontal-gradient bars, scanlines, or rounded pills where **left/right margins are untouched**. |
-| **5 (Avoid)** | **Laplace ($\nabla^2 u = 0$)** | `MAE ≈ 1.348`, `Mach ≈ +0.662` | Leaves visible edge seams / Mach bands. Avoid unless no alternative exists. |
+### Minimal Python Primitives
 
-### Pill & Scanline Edge Traps
-- **Rounded Pills**: When interpolating horizontally across a pill (`x_l..x_r`), **exclude top/bottom corner rows** where endpoints land on the outer border—otherwise the dark corner drags straight across the pill as a fake horizontal line.
-- **Scanlines with Horizontal Brightness Drift**: Many retro scanline backgrounds are slightly darker on one side than the other. Use **row-wise linear interpolation** between left and right clean margins—never a flat row median!
+```python
+import numpy as np
+from scipy.ndimage import binary_erosion, distance_transform_edt
 
----
+def row_ramp(arr, x0, x1, y0, y1, margin=6, cosine=False):
+    out = arr.copy()
+    u = np.linspace(0.0, 1.0, x1 - x0)
+    w = (0.5 * (1.0 - np.cos(np.pi * u)) if cosine else u)[:, None]
+    for y in range(y0, y1):
+        l = np.median(out[y, x0 - margin:x0, :3], axis=0)
+        r = np.median(out[y, x1:x1 + margin, :3], axis=0)
+        out[y, x0:x1, :3] = np.clip(np.round(l * (1 - w) + r * w), 0, 255).astype(np.uint8)
+    return out
 
-## 3. Alpha & Translucency Rules
+def extract_row_lut(rgba, erode_iter=2):
+    inner = binary_erosion(rgba[:, :, 3] > 220, iterations=erode_iter)
+    ys = np.where(inner)[0]
+    lut = []
+    for y in range(ys.min(), ys.max() + 1):
+        px = rgba[y, inner[y], :3]
+        if not len(px):
+            lut.append(lut[-1] if lut else np.array([255, 255, 255])); continue
+        lum = 0.299 * px[:, 0] + 0.587 * px[:, 1] + 0.114 * px[:, 2]
+        lo, hi = np.percentile(lum, [45, 95])
+        sel = px[(lum >= lo) & (lum <= hi)]
+        lut.append(np.median(sel if len(sel) else px, axis=0))
+    return np.array(lut, dtype=np.float32)
 
-- **Preserve Quantized / Translucent Alpha Grids**: Legacy console formats (e.g., PS2 TM2 7-bit alpha `k ∈ [0..128]`) store translucent UI with specific alpha values. Painting solid `255` over a translucent dark pill or shifting the plate's alpha creates ugly black rectangles or dark ghost shadows in-game.
-- **Copy Per-Row Original RGBA**: When cleaning a translucent UI bar/pill, sample **exact `(R, G, B, A)`** from untouched columns of the same row and **mask strictly by the original silhouette**.
-- **Verify on Both Dark AND Light Backgrounds** at 3×–5× zoom before shipping any transparent PNG.
+def sdf_dilate(mask_u8, radius_px):
+    if radius_px <= 0: return mask_u8
+    fg = mask_u8 > 127
+    sdf = distance_transform_edt(fg) - distance_transform_edt(~fg)
+    return (np.clip((sdf + radius_px + 0.75) / 1.5, 0.0, 1.0) * 255.0).astype(np.uint8)
+```
 
----
+**2D Biharmonic + Sibling Border Delta** (for glowing chamfered grid tables):
+1. Mask text + wide halo (`R > bg_max` or `A > bg_alpha`, dilate 6–8 px) **and** bright 1px border lines.
+2. Solve smooth `bg_vignette(x,y)` via `skimage.restoration.inpaint_biharmonic`.
+3. Extract `border_delta = sibling_box - bg_vignette` from one clean sibling column/row.
+4. Re-stamp corners/bevels over `bg_vignette` strictly inside the halo mask; keep untouched outer pixels byte-exact.
+5. For broken 1px diagonal chamfers or rounded corners, zoom to **16× with pixel coordinate grid**, fit exact line equations (e.g., `x+y=c`), and rebuild pixel-by-pixel.
 
-## 4. Pixel-Exact Cutouts & Missing Outline Restoration
+## 4. Alpha, Cutout & Geometry Rules
 
-When separating character icons/avatars or symbols that overlap text:
-1. **Never straight-line chop**: isolate pixel-by-pixel using color/luminance distance + connected components + zoomed 8×–10× grids.
-2. **Decouple Symbols (`☆`, `♪`, icons)**:
-   - Prefer generating standard symbols (`☆`) as editable text glyphs.
-   - If the target font lacks a glyph (e.g., `♪`), copy the **exact original glyph pixels** from a flat-background source texture, derive alpha from background distance, and tint RGB to match the localized text.
-3. **Restore Missing 1px Outer Strokes on Cut Edges ONLY**:
-   - Sample exact outline RGB from the untouched opposite side of the sprite.
-   - Walk transparent pixels adjacent to opaque interior pixels **strictly inside the cut zone**; paint `1px` only where neighbors are not already close to the outline color (continuous 1px border, zero doubled 2px edges).
-4. **Match Focus/Highlight Variant Exposure**:
-   - Measure the actual pixel transform between normal and highlight/focus states (e.g., `RGB' ≈ a × RGB + b`, `alpha_diff = 0`). Apply the exact same lift to extracted icons inside the highlight layer group.
+- **Preserve translucent/quantized alpha**: Copy exact per-row `(R,G,B,A)` from clean columns on the same row; never paint solid `A=255` over translucent plates. Keep output as smooth 32-bit RGBA for crisp CJK edges unless the target engine/packer strictly requires indexed-palette quantization.
+- **Dithered / periodic rows**: Match dither period/phase from **both** left and right clean margins so no 1px phase seam forms.
+- **Verify transparent outputs on both dark and light backgrounds** at `3×–5×`.
+- **Cutouts**: Isolate overlapping icons pixel-by-pixel (color/luminance distance + connected components + `8×–10×` grid). Never straight-line chop.
+- **Missing 1px outer stroke on cut edges**: Sample exact stroke RGB from untouched opposite edge. Paint 1px on transparent pixels adjacent to opaque interior **only inside cut zone** if no neighbor already matches stroke RGB.
+- **Missing font symbols**: Copy exact glyph pixels from flat-bg original, derive alpha from bg distance, tint RGB to match new text.
+- **Focus/highlight state icons**: Measure exact transform (`RGB' ≈ a*RGB + b`, `ΔA = 0`) between normal and active states; apply identical lift to extracted icon.
 
----
+## 5. Typography, Alignment & Photoshop Directives
 
-## 5. Typography, Optical Alignment & Photoshop Tricks
+- **Batch text rendering**: Prefer `skia` at `4×` supersampling + YAML dict (`filename: text`) for uniform baseline and reproducible edits. Note: `skia.Surface.toarray()` on Windows returns **premultiplied `BGRA`** — extract alpha or convert/unpremultiply before reading RGB. Use `arr[a>0, :3] = target_rgb` **only** for isolated text-only PNGs; composite onto translucent plates via straight-alpha Porter-Duff `OVER`.
+- **Target-script font vetting**: Verify glyph coverage (no tofu `□`) and match stroke weight/terminal style to source before batch rendering.
+- **Multi-state labels**: Render text **once** into a shared alpha mask, then composite onto normal/hover/dim variants (0px drift).
+- **Optical centering**: Center by **ink bbox** (`np.where(alpha > 15)`), NOT font `textbbox` or em-box. Align to real visual feature centers.
+- **Per-glyph tracking scratch box**: Allocate `box >= 2.2 * font_size + 60` and `assert` zero ink touches box borders.
+- **Sequential badges (e.g., Stage 1–4)**: Fix digit slot width to widest digit (e.g., `4`) and center narrower digits inside it so flanking characters never shift.
+- **Multi-stop vertical gradients**: Sample a per-row LUT from original inner fill (`extract_row_lut`) instead of guessing 2-stop gradients.
+- **Composite drop shadows**: Check original full-screen composites at `3×`; standalone banners often carry an extra soft shadow (`dx, dy, blur, opacity`) applied at composition time.
+- **Stroke-kiss alignment**: When aligning a subtitle to touch a main title's stroke without fill overlap, export separate alpha masks and sweep `dx` until `stroke ∩ stroke > 0` and `fill ∩ fill == 0`.
+- **Photoshop MCP specifics**:
+  - Vertical gradient `90°`: `0%` = **bottom**, `100%` = **top**. Verify polarity against original.
+  - Inner shadow *inside* thick outer stroke: stack 2 layers (bottom: thick outside `Stroke` + outer shadow; top: fill + `Drop Shadow`, Normal, `100%`, `135°`, `dist=1px`, `spread=100%`, `size=0`).
+  - After `doc.paste()`, explicitly move the pasted layer into its target group (paste drops into whichever group is active).
+  - Measure inter-character / punctuation gaps with `lyr.boundsNoEffects` (not `lyr.bounds`, which includes `FrFX` stroke), then verify actual rendered alpha column gaps in Python.
+  - Keep `stroke_w = 1px` when text height `<= 28px`. Clip glow alpha to pill interior mask.
+  - Use `SHARP` anti-aliasing for small/medium UI text.
 
-1. **Font Matching & Anti-Aliasing**:
-   - Use crisp `SHARP` anti-aliasing for small/medium game UI text.
-   - Match font tone to asset role (e.g., rounded sans for friendly titles/bubbles; bold display sans for UI buttons).
-   - **Never horizontally squash** (`horizontalScale < 100%`) one title inconsistently with its siblings—adjust size/tracking evenly instead.
-2. **Shared-Canvas Masks for Multi-State UI**:
-   - Render text **once** into a shared alpha mask per label, then composite onto normal/lit/dim/hover variants. Guarantees **0px coordinate drift** between states.
-3. **Optical Ink-Bbox Centering (NOT `textbbox`)**:
-   - Punctuation (`！`, `·`) and CJK glyphs often carry asymmetric transparent padding inside font em-boxes.
-   - Center using the **actual rendered ink bounding box** (`np.where(alpha > 15)`), aligned to the **real visual feature center** (e.g., bar cap center, oval interior, midpoint between original line 1 and line 2).
-4. **Real Pixel Stroke-Kiss Positioning**:
-   - Rectangular `bounds` overlap does **NOT** guarantee curved glyphs touch.
-   - When aligning a small subtitle to touch a main title's outer stroke with **0 fill overlap**, export separate alpha masks and sweep `dx` pixel-by-pixel until `stroke ∩ stroke` overlaps gently and `fill ∩ fill == 0`.
-5. **Layer Style Gotchas (Photoshop)**:
-   - **Vertical Gradient Angle `90°`**: `0%` = **BOTTOM**, `100%` = **TOP**. Always double-check dark-to-light polarity against the original texture!
-   - **Inner 1px Drop Shadow *Inside* a Thick Outer Stroke**: Stack **2 text layers**—bottom layer with thick `Stroke (Outside)` + subtle outer shadow; top layer with pure fill + `Drop Shadow (Normal, 100%, 135°, dist=1px, spread=100%, size=0px)`.
-   - **ExtendScript `doc.paste()` Trap**: Pasting drops into the currently active layer group. Always explicitly move pasted root assets (e.g., avatars) to the intended parent/group so toggling state groups never hides them.
-   - **Outer Glow Bleed**: On small pills, clip glow alpha strictly to the pill interior mask so it never bleeds over the outer border.
-   - **Small Text Stroke Width**: Keep `stroke_w = 1px` for text heights `<= 28px` so strokes do not choke out inner color gradients.
-6. **Measuring Real Inter-Character / Dot Gaps (`boundsNoEffects`)**:
-   - Photoshop `lyr.bounds` mis-counts outer `FrFX` strokes and can turn an intended `4px` gap into a `10px` visible blank space.
-   - When splitting around missing or overly wide punctuation (e.g., half-width middle dot missing from a CJK font), split into separate layers around the native dot (`·` `U+00B7`), position using **`lyr.boundsNoEffects`** + explicit stroke padding, then **verify actual rendered alpha column gaps** in Python (`np.where(alpha.max(axis=0) > 10)`).
-7. **Matching Composite Screen Drop Shadows**:
-   - Standalone title banners often gain an **extra soft outer drop shadow** when composited onto full title screens (e.g., bottom-right offset `dx=+3, dy=+3`, slight blur, ~45% dark opacity). Always zoom 3× on the original composite screen before shipping!
+## 6. AI Inpainting & Art-Text Directives
 
----
+- **Full-context inpaint + partial-band splice**:
+  1. Stitch split strips into one full canvas so AI sees full geometry/scanlines.
+  2. Prompt AI strictly to remove old text/logo and restore background — **never ask AI to render UI text on the background**.
+  3. Splice **only the edited band/region** back onto the **lossless original frame**. Never overwrite the whole screen.
+  4. Composite new text/banner, add matched shadow, slice back keeping original alpha verbatim.
+- **Art-text cards**:
+  - Pass `--ref <original>` **and** `--ref <approved_style_ref>` to lock brush weight/terminals across a set.
+  - Explicitly state anchor corner (e.g., top-left), uniform character height, and tight spacing.
+  - Check secondary text baked inside illustrations (labels/packaging).
+  - Split layers (clean bg + transparent text) for repositioning/rescaling.
+  - Pre-fill pack canvas with card bg color (never `(0,0,0,0)`). Apply **only** original outer rounded alpha (not original thick RGB border).
+  - Recolor variants strictly by source hue + saturation floor so neutral backgrounds never tint.
+  - If AI drops thin outlines on soft objects, extract 1 shared high-res RGBA outline ring and composite onto all variants.
+- **Rate limits / anti-bot**: Pace calls (~20–30s, batches of 3–5). Stop immediately on HTTP `403` bot-check or `429`/`503` quota errors; never retry in a tight loop.
 
-## 6. AI Inpainting & Art-Text Cards
+## 7. NEVER (Hard Prohibitions)
 
-Use AI image generation **only** where deterministic pixel math cannot recover hidden artwork or emulate hand-brushed calligraphic lettering:
+- **NEVER** overwrite original source PNGs/PSDs.
+- **NEVER** reuse smeared/intermediate plates; always rebuild from untouched originals.
+- **NEVER** blindly overwrite one platform's UI screen with another platform's PSD — diff element counts, grid coordinates (`0px` shift), and alpha borders first.
+- **NEVER** paste one platform's outer alpha onto a shifted PSD (creates dark border bars).
+- **NEVER** use rectangular/flat-row fills over rounded corners, bevels, or horizontal vignettes.
+- **NEVER** wipe RGB only on translucent buttons/panels (leaves opaque alpha ghost).
+- **NEVER** horizontally squash text (`scaleX < 100%`) or render into a mismatched aspect ratio (e.g., `3:4` → square) without uniform `1:1` scaling at `4×`.
+- **NEVER** scrub dark edge columns (`x=0..3`) on cards (nibbles left strokes into dots).
+- **NEVER** guess project terms, colors, or font styles without checking glossary + originals.
+- **NEVER** trust AI output at face value without `3×–5×` inspection.
+- **NEVER** ship a batch using stale cached preview filenames.
 
-### A. Hybrid Full-Context Inpaint + Partial-Band Splice (Sliced Multi-Part Screens)
-For large screens split across multiple texture strips (e.g., `256+256+128` forming `640×480`) where an old logo covers background character art over scanlines:
-1. **Stitch the full canvas first** so the AI sees complete character silhouettes, tint, and scanlines.
-2. **Send full context to AI** (matching aspect ratio) asking it to remove ONLY the old logo + mini icon and reconstruct the hidden artwork/scanlines—**do NOT ask it to render new text**.
-3. **Partial-Band Splice (critical!)**: **Never** overwrite the entire screen with the AI output! Splice **only the edited region/band** back onto the **100% lossless original frame**. Footers, UI icons, brand logos, borders, and untouched portraits stay byte-faithful.
-4. **Composite finalized localized banner**: trim transparent padding → optically center → scale to original visual weight → add matched outer drop shadow → slice back into original strip dimensions preserving original alpha verbatim.
+## 8. Mandatory QA Gate
 
-### B. Calligraphic Art-Text Cards & Multi-Color Variants
-1. **Lock Style with a Second Reference (`--ref #2`)**: Pass both `--ref <original_card>` AND `--ref <approved_style_reference>` so every card in a set shares identical brush weight, stroke terminals, and ink tone.
-2. **Explicit Anchor & Size Control**:
-   - State the **anchor corner** (e.g., top-left) so shorter words (2 chars) don't auto-center lower than longer words (3–4 chars).
-   - Specify **uniform character height & equal tight vertical spacing**.
-   - Check secondary text baked inside illustrations (e.g., labels on boxes/wrappers).
-3. **Split Layers & Unsquashed 4× Compositing**:
-   - Use AI layer extraction (clean background + transparent text PNG) when repositioning or rescaling text.
-   - **Never** composite in a portrait ratio (e.g., `3:4`) and squash directly into a square texture (e.g., `96×100`)—that vertically compresses glyphs by ~25%. Instead: crop tightly to the inner card (removing any AI outer margin without clipping artwork), resize background to `4×` supersampled target, scale transparent text **uniformly** at its natural `1:1` aspect ratio, place at the target corner, then downsample (`LANCZOS`).
-4. **Card Packing Hygiene**:
-   - Pre-fill pack canvas with the card's exact background color (never `(0,0,0,0)`—avoids 1px dark rims).
-   - Apply **only the original outer rounded `alpha`** (never paste thick original RGB borders—causes double edges).
-   - **Never** scrub dark edge pixels along `x=0..3` (nibbles left-side letter strokes into stray dots).
-   - For multi-color recoloring, mask strictly by **source hue + saturation floor** so neutral/cream backgrounds never tint.
-5. **Shared Transparent Outline Layer**:
-   - If AI drops a thin hand-drawn outline around a soft object, extract the outer silhouette contour locally at high resolution (distance from background color → fill holes → dilate/erode ring → exclude text halo), save **1 reusable RGBA outline PNG**, and composite it identically onto all color variants.
-
-### C. Rate-Limit & WAF Pacing
-- Pace sequential CLI/API image calls gently (e.g., ~20–30s sleep, small batches of ~3–5).
-- Stop immediately on WAF / bot-check rejections (e.g., HTTP 403 unusual activity) or quota errors (HTTP 429 / 503)—never retry in a tight loop; wait out cooldown or switch to an alternate available generator.
-
----
-
-## 7. Mandatory Pre-Delivery QA Checklist
-
-Before declaring any batch done:
-- [ ] **Output dimensions** match source textures 100% (0 size mismatches).
-- [ ] **3×–5× zoom check** on repaired plates (no residual ghost text, no vertical/horizontal seams, no double card edges, no nibbled strokes).
-- [ ] **Dark + light background check** on transparent textures (preserved alpha, no black boxes).
-- [ ] **Color, outline & gradient direction check** side-by-side against originals (polarity, stroke RGB, drop shadow on composite screens).
-- [ ] **Optical centering & aspect ratio check** against real UI centers; verify **no non-uniform vertical squashing** from aspect mismatches.
-- [ ] **Real alpha gap check** on split punctuation and custom/copied symbols.
-- [ ] **Full-frame stitched preview** for multi-strip screens (stitch directly back from exported final PNGs—verify 0 seams and show the complete frame, not only a cropped strip).
-- [ ] **Single combined comparison image** saved under a **new unique filename** (`_vN.png`). Omit duplicate recolor variants when comparing whole card families so the overview stays easy to scan.
+- [ ] Dimensions match originals 100% (`0` mismatches); no clipped glyphs.
+- [ ] `3×–5×` zoom on repaired plates (`16×` grid for repaired 1px lines/chamfers): 0 ghost text, 0 seams, 0 double borders, 0 nibbled edges.
+- [ ] Transparent textures checked on **both** dark and light backgrounds.
+- [ ] Colors, gradient polarity, outline width/RGB, and composite drop shadows match originals side-by-side.
+- [ ] Optical centering & aspect ratio verified; multi-state labels have `0px` drift; split punctuation alpha gaps verified.
+- [ ] Multi-strip screens re-stitched from exported final strips and shown **full-frame** (not cropped).
+- [ ] Single combined before/after sheet (Left = original, Right = localized) saved with new `_vN.png` name. Omit duplicate recolor variants in family overviews.
